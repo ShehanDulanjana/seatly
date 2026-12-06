@@ -1,44 +1,400 @@
-import { Fragment, useEffect, useState } from 'react';
-import { Link } from '@tanstack/react-router';
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { Armchair, ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, Clock3, Info, LockKeyhole, MapPin, ShieldCheck, Ticket, X, Music2, Circle } from 'lucide-react';
-import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { supabase } from '@/integrations/supabase/client';
-import { AuthForm } from './auth-form';
-import { useSession } from './session';
-import { bookingInput, bookingResult, dateFor, timeFor, imageFor, eventPageOptions, remainingSelection, toggleSeat, MAX_SEATS, ROWS, type Event, type Seat } from './data';
-export function SeatBooking({eventId}:{eventId:string}) {
- const {data}=useSuspenseQuery(eventPageOptions(eventId));const event=data.events.find(e=>e.id===eventId);
- if(!event)return <main className="page-width py-20"><h1 className="page-title">This event isn’t available</h1><Button asChild className="mt-6"><Link to="/">Browse upcoming events</Link></Button></main>;
- return <EventBooking key={eventId} event={event} seats={data.seats} events={data.events}/>;
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  Armchair,
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  Clock3,
+  Info,
+  MapPin,
+  ShieldCheck,
+  Ticket,
+  X,
+  Music2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { supabase } from "@/integrations/supabase/client";
+import { EventCover } from "./event-cover";
+import { SeatMap } from "./seat-map";
+import { UpcomingEvents } from "./upcoming-events";
+import { useSession } from "./session";
+import {
+  bookingInput,
+  bookingResult,
+  dateFor,
+  timeFor,
+  eventPageOptions,
+  remainingSelection,
+  toggleSeat,
+  MAX_SEATS,
+  seatAvailabilityOptions,
+  type Event,
+  type Seat,
+} from "./data";
+export function SeatBooking({ eventId }: { eventId: string }) {
+  const { data } = useSuspenseQuery(eventPageOptions(eventId));
+  const event = data.event;
+  if (!event)
+    return (
+      <main className="page-width py-20">
+        <h1 className="page-title">This event isn’t available</h1>
+        <Button asChild className="mt-6">
+          <Link to="/">Browse upcoming events</Link>
+        </Button>
+      </main>
+    );
+  return <EventBooking key={eventId} event={event} seats={data.seats} />;
 }
-function EventBooking({event,seats,events}:{event:Event;seats:Seat[];events:Event[]}) {
- const [selected,setSelected]=useState<string[]>([]);const [availability,setAvailability]=useState(seats);const [notice,setNotice]=useState('');const [signIn,setSignIn]=useState(false);const [busy,setBusy]=useState(false);const [confirmation,setConfirmation]=useState<{reference:string;seats:string[]}|null>(null);const {user}=useSession();const queryClient=useQueryClient();
- const storageKey=`seatly-selection-${event.id}`;
- function saveSelection(value:string[]){setSelected(value);sessionStorage.setItem(storageKey,JSON.stringify(value));}
- useEffect(()=>{try{const saved:unknown=JSON.parse(sessionStorage.getItem(storageKey)??'[]');if(Array.isArray(saved))setSelected(remainingSelection(saved.filter((s):s is string=>typeof s==='string').slice(0,4),seats));}catch{/* Ignore malformed temporary selections. */}},[storageKey,seats]);
- useEffect(()=>{setAvailability(seats);setSelected(current=>remainingSelection(current,seats));},[seats]);
- async function refresh(){const {data,error}=await supabase.rpc('seat_availability',{p_event_id:event.id});if(error)throw error;setAvailability(data);const remaining=remainingSelection(selected,data);saveSelection(remaining);return data;}
- useEffect(()=>{const timer=setInterval(()=>{void supabase.rpc('seat_availability',{p_event_id:event.id}).then(({data,error})=>{if(error||!data)return;setAvailability(data);setSelected(current=>{const next=remainingSelection(current,data);if(next.length!==current.length){const unavailable=current.filter(s=>!next.includes(s));sessionStorage.setItem(storageKey,JSON.stringify(next));setNotice(`${unavailable.join(', ')} ${unavailable.length===1?'was':'were'} just booked. Your remaining available seats are still selected.`);}return next;});});},15_000);return()=>clearInterval(timer);},[event.id,storageKey]);
- function selectSeat(seat:Seat){if(!selected.includes(seat.label)&&selected.length===MAX_SEATS){toast('You can select up to 4 seats per booking.');return;}setNotice('');saveSelection(toggleSeat(selected,seat.label,seat.booked));}
- async function confirm(){if(!selected.length||busy)return;if(!user){setSignIn(true);return;}const input=bookingInput.safeParse({eventId:event.id,seats:selected});if(!input.success){toast.error('Select between 1 and 4 available seats.');return;}setBusy(true);setNotice('');
-  try{const {data,error}=await supabase.rpc('confirm_booking',{p_event_id:input.data.eventId,p_seats:input.data.seats});if(error)throw error;const result=bookingResult.parse(data);
-   if(!result.ok){saveSelection(selected.filter(s=>!result.conflicts.includes(s)));setNotice(`${result.conflicts.join(', ')} ${result.conflicts.length===1?'was':'were'} just booked by someone else. Your other available seats are still selected.`);const latest=await supabase.rpc('seat_availability',{p_event_id:event.id});if(latest.data)setAvailability(latest.data);return;}
-   setConfirmation({reference:result.reference,seats:result.seats});saveSelection([]);await queryClient.invalidateQueries({queryKey:['event-page',event.id]});await queryClient.invalidateQueries({queryKey:['my-bookings']});
-  }catch(err){toast.error(err instanceof Error?err.message:'Booking failed. Please try again.');}finally{setBusy(false);}
- }
- const count=availability.filter(s=>!s.booked).length;
- return <main className="page-width pt-7"><div className="flex items-center gap-2 text-xs text-muted-foreground"><Link to="/" className="flex items-center gap-1.5 hover:text-foreground"><ArrowLeft className="size-3.5"/>All events</Link><span className="px-1">/</span><span className="text-foreground">Choose your seats</span></div>
- <div className="mt-7 mb-7 flex flex-wrap items-end justify-between gap-4"><div><div className="eyebrow mb-2.5 flex items-center gap-2"><Music2 className="size-3.5"/>{event.category}</div><h1 className="page-title">{event.title}</h1><div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground"><span className="flex items-center gap-2"><CalendarDays className="size-3.5"/>{dateFor(event.starts_at)}</span><span className="flex items-center gap-2"><Clock3 className="size-3.5"/>{timeFor(event.starts_at)} <span className="text-[10px]">(SLST)</span></span><span className="flex items-center gap-2"><MapPin className="size-3.5"/>{event.venue}, {event.city}</span></div></div><span className="free-tag flex items-center gap-1.5"><Ticket className="size-3"/>Free admission</span></div>
- {notice&&<div className="notice mb-5" role="alert">{notice}</div>}
- <div className="booking-layout"><section className="map-panel" aria-label="Seat map"><div className="map-top"><h2 className="text-base font-semibold">Pick your perfect spot</h2><div className="legend"><span className="legend-item"><span className="legend-swatch"/>Available</span><span className="legend-item"><span className="legend-swatch selected"><Check className="size-2.5"/></span>Selected</span><span className="legend-item"><span className="legend-swatch booked"><X className="size-2.5"/></span>Booked</span></div></div><div className="map-canvas"><div className="stage">STAGE</div><div className="seat-scroll"><div className="seat-grid"><span/>{Array.from({length:10},(_,i)=><Fragment key={i}>{i===5&&<span/>}<span className="seat-number">{i+1}</span></Fragment>)}<span/>{ROWS.map(row=><Fragment key={row}><span className="row-label">{row}</span>{Array.from({length:10},(_,i)=>{const label=`${row}${i+1}`;const seat=availability.find(s=>s.label===label)??{label,booked:true};const isSelected=selected.includes(label);return <Fragment key={label}>{i===5&&<span aria-hidden="true"/>}<Button variant="ghost" className={`seat ${seat.booked?'seat-booked':isSelected?'seat-selected':''}`} aria-label={`${label}, ${seat.booked?'booked':isSelected?'selected':'available'}`} aria-pressed={isSelected} disabled={seat.booked||busy} onClick={()=>selectSeat(seat)}>{seat.booked?<X/>:isSelected?<Check/>:<Armchair/>}<span>{label}</span></Button></Fragment>;})}<span className="row-label">{row}</span></Fragment>)}</div></div><div className="map-bottom"><Info className="size-3.5"/>Select up to 4 seats <span className="mx-2">·</span> {count} seats available</div></div></section>
- <aside className="summary" aria-label="Booking summary"><img className="summary-cover" src={imageFor(event.image_key)} alt={event.title+' live performance'}/><div className="summary-body"><p className="eyebrow">Your booking</p><h2 className="summary-event">{event.title}</h2><div className="space-y-2"><p className="event-meta"><CalendarDays/>{dateFor(event.starts_at)} · {timeFor(event.starts_at)}</p><p className="event-meta"><MapPin/>{event.venue}, {event.city}</p></div><div className="summary-rule"/><div className="flex justify-between items-center"><h3 className="text-xs font-semibold">Selected seats</h3><span className="text-xs text-muted-foreground">{selected.length} / 4</span></div><div className="min-h-[64px] pt-3">{selected.length?<div className="flex flex-wrap gap-2">{selected.map(s=><Button key={s} variant="ghost" className="seat-chip h-auto" onClick={()=>saveSelection(selected.filter(x=>x!==s))} aria-label={`Remove seat ${s}`}>{s}<X className="size-3"/></Button>)}</div>:<p className="empty-seats">No seats selected yet</p>}</div><div className="summary-rule"/><div className="mb-5 flex justify-between items-center"><span className="text-xs text-muted-foreground">Total</span><span className="text-xl font-bold">Free <span className="text-xs font-normal text-muted-foreground">/ {selected.length} {selected.length===1?'seat':'seats'}</span></span></div><div className="summary-confirm"><Button className="primary-action" disabled={!selected.length||busy} onClick={confirm}>{busy?'Confirming…':'Confirm booking'}<ArrowRight/></Button><p className="mt-3 flex justify-center items-center gap-1.5 text-[10px] text-muted-foreground"><ShieldCheck className="size-3"/>{user?'Your seats are reserved only on confirmation':'Sign in at checkout. No payment needed.'}</p></div></div></aside></div>
- <div className="mt-5 flex flex-wrap justify-center gap-x-7 gap-y-2 text-[11px] text-muted-foreground md:justify-start"><span className="flex items-center gap-1.5"><ShieldCheck className="size-3.5 text-primary"/>Secure booking</span><span className="flex items-center gap-1.5"><Ticket className="size-3.5 text-primary"/>Always free</span><span className="flex items-center gap-1.5"><CheckCircle2 className="size-3.5 text-primary"/>Easy cancellation</span></div>
- <section className="mt-12"><div className="mb-5 flex justify-between items-center"><div><p className="eyebrow mb-2">More moments to look forward to</p><h2 className="section-title">Upcoming events</h2></div><span className="text-xs text-muted-foreground">{events.length} events</span></div><div className="grid grid-cols-1 gap-5 sm:grid-cols-3">{events.map(e=><article key={e.id} className="event-card"><Link to="/events/$eventId" params={{eventId:e.id}} aria-label={`View ${e.title}`}><img src={imageFor(e.image_key)} alt={e.title} className="event-card-image"/></Link><div className="event-card-content"><p className="eyebrow">{e.category}</p><h3 className="event-card-title">{e.title}</h3><div className="space-y-2"><p className="event-meta"><CalendarDays/>{dateFor(e.starts_at)} · {timeFor(e.starts_at)}</p><p className="event-meta"><MapPin/>{e.venue}, {e.city}</p></div><div className="event-card-footer"><span className="free-tag">Free</span><Button variant="ghost" asChild size="sm" className="text-primary"><Link to="/events/$eventId" params={{eventId:e.id}}>Choose seats <ArrowRight/></Link></Button></div></div></article>)}</div></section>
- <div className="mobile-booking-bar"><div><p className="font-semibold">{selected.length} {selected.length===1?'seat':'seats'} selected</p><p className="text-xs text-primary">Free admission</p></div><Button className="primary-action" disabled={!selected.length||busy} onClick={confirm}>{busy?'Confirming…':'Confirm booking'}<ArrowRight/></Button></div>
- <Dialog open={signIn} onOpenChange={setSignIn}><DialogContent className="max-w-sm"><DialogTitle className="sr-only">Sign in to confirm your booking</DialogTitle><DialogDescription className="sr-only">Your selected seats are preserved while you sign in.</DialogDescription><AuthForm onSuccess={()=>{setSignIn(false);toast.success('Signed in. Your seats are ready to confirm.');}}/><p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground"><LockKeyhole className="size-3"/>Your {selected.length} selected seats are saved.</p></DialogContent></Dialog>
- <Dialog open={!!confirmation} onOpenChange={open=>{if(!open)setConfirmation(null);}}><DialogContent className="max-w-md text-center"><div className="confirm-icon"><Check className="size-7"/></div><DialogTitle className="text-2xl">You’re going!</DialogTitle><DialogDescription>Your seats for {event.title} are confirmed.</DialogDescription><div className="my-3 border-y border-border py-5"><p className="eyebrow">Booking reference</p><p className="mt-2 font-mono text-xl font-semibold">{confirmation?.reference}</p><div className="mt-4 flex flex-wrap justify-center gap-2">{confirmation?.seats.map(s=><span className="seat-chip" key={s}><Armchair className="size-3"/>{s}</span>)}</div></div><Button asChild className="primary-action"><Link to="/bookings">View my bookings <ArrowRight/></Link></Button><Button variant="ghost" onClick={()=>{setConfirmation(null);void refresh();}}>Back to event</Button></DialogContent></Dialog>
- </main>;
+function EventBooking({ event, seats }: { event: Event; seats: Seat[] }) {
+  const storageKey = `seatly-selection-${event.id}`;
+  const [draft, setDraft] = useState<string[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? "[]");
+      if (Array.isArray(saved)) {
+        return [
+          ...new Set(saved.filter((label): label is string => typeof label === "string")),
+        ].slice(0, MAX_SEATS);
+      }
+    } catch {
+      // A temporary draft may be unavailable in this browser.
+    }
+    return [];
+  });
+  const { data: availability, refetch } = useQuery({
+    ...seatAvailabilityOptions(event.id),
+    initialData: seats,
+  });
+  const selected = remainingSelection(draft, availability);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ reference: string; seats: string[] } | null>(
+    null,
+  );
+  const { user, ready } = useSession();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const saveSelection = useCallback(
+    (value: string[]) => {
+      setDraft(value);
+      try {
+        if (value.length) sessionStorage.setItem(storageKey, JSON.stringify(value));
+        else sessionStorage.removeItem(storageKey);
+      } catch {
+        // Selection remains usable in memory.
+      }
+    },
+    [storageKey],
+  );
+
+  useEffect(() => {
+    const remaining = remainingSelection(draft, availability);
+    if (remaining.length === draft.length || busy) return;
+    const unavailable = draft.filter((label) => !remaining.includes(label));
+    setNotice(
+      `${unavailable.join(", ")} ${unavailable.length === 1 ? "is" : "are"} no longer available. Your other available seats are still selected.`,
+    );
+    saveSelection(remaining);
+  }, [draft, availability, saveSelection, busy]);
+
+  function selectSeat(seat: Seat) {
+    if (!selected.includes(seat.label) && selected.length === MAX_SEATS) {
+      toast("You can select up to 4 seats per booking.");
+      return;
+    }
+    setNotice("");
+    saveSelection(toggleSeat(selected, seat.label, seat.booked));
+  }
+  async function confirm() {
+    if (!selected.length || busy || !ready) return;
+    if (!user) {
+      await navigate({ to: "/auth", search: { next: `/events/${event.id}` } });
+      return;
+    }
+    const input = bookingInput.safeParse({ eventId: event.id, seats: selected });
+    if (!input.success) {
+      toast.error("Select between 1 and 4 available seats.");
+      return;
+    }
+    setBusy(true);
+    setNotice("");
+    try {
+      const { data, error } = await supabase.rpc("confirm_booking", {
+        p_event_id: input.data.eventId,
+        p_seats: input.data.seats,
+      });
+      if (error) throw new Error(error.message);
+      const result = bookingResult.parse(data);
+      if (!result.ok) {
+        saveSelection(selected.filter((s) => !result.conflicts.includes(s)));
+        setNotice(
+          `${result.conflicts.join(", ")} ${result.conflicts.length === 1 ? "was" : "were"} just booked by someone else. Your other available seats are still selected.`,
+        );
+        await refetch();
+        return;
+      }
+      setConfirmation({ reference: result.reference, seats: result.seats });
+      saveSelection([]);
+      await Promise.all([
+        refetch(),
+        queryClient.invalidateQueries({ queryKey: ["my-bookings"] }),
+        queryClient.invalidateQueries({ queryKey: ["managed-events"] }),
+      ]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Booking failed. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const count = availability.filter((s) => !s.booked).length;
+  return (
+    <main className="page-width pt-7">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Link to="/" className="flex items-center gap-1.5 hover:text-foreground">
+          <ArrowLeft className="size-3.5" />
+          All events
+        </Link>
+        <span className="px-1">/</span>
+        <span className="text-foreground">Choose your seats</span>
+      </div>
+      <div className="mt-7 mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="eyebrow mb-2.5 flex items-center gap-2">
+            <Music2 className="size-3.5" />
+            {event.category}
+          </div>
+          <h1 className="page-title">{event.title}</h1>
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
+            <span className="flex items-center gap-2">
+              <CalendarDays className="size-3.5" />
+              {dateFor(event.starts_at)}
+            </span>
+            <span className="flex items-center gap-2">
+              <Clock3 className="size-3.5" />
+              {timeFor(event.starts_at)} <span className="text-[10px]">(SLST)</span>
+            </span>
+            <span className="flex items-center gap-2">
+              <MapPin className="size-3.5" />
+              {event.venue}, {event.city}
+            </span>
+          </div>
+        </div>
+        <span className="free-tag flex items-center gap-1.5">
+          <Ticket className="size-3" />
+          Free admission
+        </span>
+      </div>
+      <p className="mb-7 max-w-3xl whitespace-pre-wrap text-sm text-muted-foreground">
+        {event.description}
+      </p>
+      {notice && (
+        <div className="notice mb-5" role="alert">
+          {notice}
+        </div>
+      )}
+      <div className="booking-layout">
+        <section className="map-panel" aria-label="Seat map">
+          <div className="map-top">
+            <h2 className="text-base font-semibold">Pick your perfect spot</h2>
+            <div className="legend">
+              <span className="legend-item">
+                <span className="legend-swatch" />
+                Available
+              </span>
+              <span className="legend-item">
+                <span className="legend-swatch selected">
+                  <Check className="size-2.5" />
+                </span>
+                Selected
+              </span>
+              <span className="legend-item">
+                <span className="legend-swatch booked">
+                  <X className="size-2.5" />
+                </span>
+                Booked
+              </span>
+            </div>
+          </div>
+          <div className="map-canvas">
+            <SeatMap
+              seats={availability}
+              selected={selected}
+              disabled={busy}
+              onSelect={selectSeat}
+            />
+            <div className="map-bottom">
+              <Info className="size-3.5" />
+              Select up to 4 seats <span className="mx-2">·</span> {count} seats available
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="ml-3"
+                disabled={!draft.length || busy}
+                onClick={() => {
+                  saveSelection([]);
+                  setNotice("");
+                }}
+              >
+                Clear selection
+              </Button>
+            </div>
+          </div>
+        </section>
+        <aside
+          className={`summary ${event.cover_path ? "flex-col" : ""}`}
+          aria-label="Booking summary"
+        >
+          <EventCover
+            event={event}
+            className={`summary-cover ${event.cover_path ? "uploaded-summary-cover" : ""}`}
+          />
+          <div className="summary-body">
+            <p className="eyebrow">Your booking</p>
+            <h2 className="summary-event">{event.title}</h2>
+            <div className="space-y-2">
+              <p className="event-meta">
+                <CalendarDays />
+                {dateFor(event.starts_at)} · {timeFor(event.starts_at)}
+              </p>
+              <p className="event-meta">
+                <MapPin />
+                {event.venue}, {event.city}
+              </p>
+            </div>
+            <div className="summary-rule" />
+            <div className="flex justify-between items-center">
+              <h3 className="text-xs font-semibold">Selected seats</h3>
+              <span className="text-xs text-muted-foreground">{selected.length} / 4</span>
+            </div>
+            <div className="min-h-[64px] pt-3">
+              {selected.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {selected.map((s) => (
+                    <Button
+                      key={s}
+                      variant="ghost"
+                      className="seat-chip h-auto"
+                      disabled={busy}
+                      onClick={() => saveSelection(selected.filter((x) => x !== s))}
+                      aria-label={`Remove seat ${s}`}
+                    >
+                      {s}
+                      <X className="size-3" />
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <p className="empty-seats">No seats selected yet</p>
+              )}
+            </div>
+            <div className="summary-rule" />
+            <div className="mb-5 flex justify-between items-center">
+              <span className="text-xs text-muted-foreground">Total</span>
+              <span className="text-xl font-bold">
+                Free{" "}
+                <span className="text-xs font-normal text-muted-foreground">
+                  / {selected.length} {selected.length === 1 ? "seat" : "seats"}
+                </span>
+              </span>
+            </div>
+            <div className="summary-confirm">
+              <Button
+                className="primary-action"
+                disabled={!selected.length || busy || !ready}
+                onClick={confirm}
+              >
+                {busy ? "Confirming…" : "Confirm booking"}
+                <ArrowRight />
+              </Button>
+              <p className="mt-3 flex justify-center items-center gap-1.5 text-[10px] text-muted-foreground">
+                <ShieldCheck className="size-3" />
+                {user
+                  ? "Your seats are reserved only on confirmation"
+                  : "Sign in at checkout. No payment needed."}
+              </p>
+            </div>
+          </div>
+        </aside>
+      </div>
+      <div className="mt-5 flex flex-wrap justify-center gap-x-7 gap-y-2 text-[11px] text-muted-foreground md:justify-start">
+        <span className="flex items-center gap-1.5">
+          <ShieldCheck className="size-3.5 text-primary" />
+          Secure booking
+        </span>
+        <span className="flex items-center gap-1.5">
+          <Ticket className="size-3.5 text-primary" />
+          Always free
+        </span>
+        <span className="flex items-center gap-1.5">
+          <CheckCircle2 className="size-3.5 text-primary" />
+          Easy cancellation
+        </span>
+      </div>
+      <div className="mt-12">
+        <UpcomingEvents excludeId={event.id} />
+      </div>
+      <div className="mobile-booking-bar">
+        <div>
+          <p className="font-semibold">
+            {selected.length} {selected.length === 1 ? "seat" : "seats"} selected
+          </p>
+          <p className="text-xs text-primary">Free admission</p>
+        </div>
+        <Button
+          className="primary-action"
+          disabled={!selected.length || busy || !ready}
+          onClick={confirm}
+        >
+          {busy ? "Confirming…" : "Confirm booking"}
+          <ArrowRight />
+        </Button>
+      </div>
+      <Dialog
+        open={!!confirmation}
+        onOpenChange={(open) => {
+          if (!open) setConfirmation(null);
+        }}
+      >
+        <DialogContent className="max-w-md text-center">
+          <div className="confirm-icon">
+            <Check className="size-7" />
+          </div>
+          <DialogTitle className="text-2xl">You’re going!</DialogTitle>
+          <DialogDescription>Your seats for {event.title} are confirmed.</DialogDescription>
+          <div className="my-3 border-y border-border py-5">
+            <p className="eyebrow">Booking reference</p>
+            <p className="mt-2 font-mono text-xl font-semibold">{confirmation?.reference}</p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {confirmation?.seats.map((s) => (
+                <span className="seat-chip" key={s}>
+                  <Armchair className="size-3" />
+                  {s}
+                </span>
+              ))}
+            </div>
+          </div>
+          <Button asChild className="primary-action">
+            <Link to="/bookings">
+              View my bookings <ArrowRight />
+            </Link>
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setConfirmation(null);
+            }}
+          >
+            Back to event
+          </Button>
+        </DialogContent>
+      </Dialog>
+    </main>
+  );
 }

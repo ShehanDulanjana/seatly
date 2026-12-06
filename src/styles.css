@@ -58,7 +58,7 @@
 .legend-swatch.booked { background:var(--booked); border-color:var(--booked); }
 .map-canvas { padding:27px 26px 22px; }
 .stage { width:67%; height:36px; border-top:3px solid var(--primary); border-radius:50% 50% 0 0; background:var(--stage-glow); margin:0 auto 28px; text-align:center; padding-top:13px; color:var(--muted-foreground); font-size:9px; letter-spacing:3px; }
-.seat-grid { display:grid; grid-template-columns:18px repeat(5,minmax(0,1fr)) 22px repeat(5,minmax(0,1fr)) 18px; gap:12px 9px; max-width:620px; margin:0 auto; align-items:center; }
+.seat-grid { display:grid; --seat-gutter:18px; gap:12px 9px; max-width:min(620px, calc(var(--seat-count) * 60px + 50px)); margin:0 auto; align-items:center; }
 .row-label { color:var(--muted-foreground); font-size:10px; text-align:center; }
 .seat-number { text-align:center; color:var(--muted-foreground); font-size:10px; padding-bottom:2px; }
 .seat { position:relative; display:flex; flex-direction:column; gap:3px; width:100%; height:43px; padding:4px 0; background:transparent; border:1px solid var(--available); border-radius:5px 5px 7px 7px; color:var(--foreground); box-shadow:0 3px 0 color-mix(in oklch,var(--available) 50%,transparent); font-size:9px; transition:background .15s,border-color .15s,transform .15s; }
@@ -67,7 +67,7 @@
 .seat-selected { color:var(--primary-foreground); border-color:var(--primary); background:var(--primary); box-shadow:0 3px 0 color-mix(in oklch,var(--primary) 50%,transparent); }
 .seat-selected:hover { background:var(--primary); }
 .seat-booked { background:var(--booked); border-color:var(--booked); color:var(--muted-foreground); box-shadow:none; opacity:.65; }
-.map-bottom { display:flex; justify-content:center; align-items:center; gap:6px; color:var(--muted-foreground); font-size:11px; margin-top:29px; }
+.map-bottom { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:6px; color:var(--muted-foreground); font-size:11px; margin-top:29px; }
 .summary { border:1px solid var(--border); border-radius:8px; overflow:hidden; background:var(--card); }
 .summary-cover { width:100%; height:142px; object-fit:cover; }
 .summary-body { padding:22px; }
@@ -95,16 +95,18 @@
 .confirm-icon { width:58px; height:58px; display:flex; align-items:center; justify-content:center; background:color-mix(in oklch,var(--primary) 12%,transparent); color:var(--primary); border-radius:50%; margin:0 auto 12px; }
 @media(max-width:1000px) {
   .page-width { padding-inline:24px; } .booking-layout { grid-template-columns:minmax(0,1fr) 300px; gap:20px; }
-  .map-top { padding:20px; } .legend { gap:10px; } .map-canvas { padding:25px 16px; } .seat-grid { gap:12px 5px; grid-template-columns:14px repeat(5,minmax(0,1fr)) 14px repeat(5,minmax(0,1fr)) 14px; }
+  .map-top { padding:20px; } .legend { gap:10px; } .map-canvas { padding:25px 16px; } .seat-grid { gap:12px 5px; --seat-gutter:14px; }
 }
 @media(max-width:760px) {
   .app-header { height:72px; } .page-width { padding-inline:20px; } .wordmark { font-size:25px; } .brand-icon { width:28px; }
   .header-link { font-size:12px; } .header-link[data-status="active"]::after { top:23px; }
   .page-title { font-size:29px; } .booking-layout { display:flex; flex-direction:column; gap:20px; } .map-panel,.summary { width:100%; }
   .map-top { padding:18px 16px; flex-wrap:wrap; gap:12px; } .legend { gap:12px; } .map-canvas { padding:26px 10px 22px; }
-  .seat-grid { min-width:490px; gap:13px 6px; } .seat-scroll { overflow-x:auto; padding-bottom:7px; } .seat { height:46px; }
-  .stage { margin-bottom:24px; } .summary { display:flex; } .summary-cover { display:none; } .summary-body { width:100%; padding:20px; } .summary-confirm { display:none; }
+  .seat-grid { min-width:calc(var(--seat-count) * 44px + 38px); gap:13px 6px; } .seat-scroll { overflow-x:auto; padding-bottom:7px; } .seat { height:46px; }
+  .stage { margin-bottom:24px; } .summary { display:flex; } .summary-cover { display:none; } .summary-cover.uploaded-summary-cover { display:block; } .summary-body { width:100%; padding:20px; } .summary-confirm { display:none; }
   .mobile-booking-bar { display:flex; position:fixed; z-index:40; bottom:0; left:0; right:0; align-items:center; justify-content:space-between; gap:15px; padding:14px 20px calc(14px + env(safe-area-inset-bottom)); background:var(--card); border-top:1px solid var(--border); box-shadow:var(--shadow-soft); }
   .mobile-booking-bar .primary-action { width:auto; min-width:165px; } .site-footer { padding-bottom:110px; } .event-card-image { aspect-ratio:2.3; }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; animation:none!important; } }
+
+.seat-preview { display:flex; align-items:center; justify-content:center; }
