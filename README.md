@@ -1,6 +1,6 @@
 # Seatly
 
-Seatly is a web-based event management and seat booking application that allows users to discover events, select seats, and manage reservations. Organizers can create and manage events through a dedicated dashboard.
+Seatly is a simple web-based event management and seat booking application that allows users to discover events, select seats, and manage reservations. Organizers can create and manage events through a dedicated dashboard.
 
 ## Features
 
